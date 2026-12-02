@@ -1,0 +1,148 @@
+---
+title: "Decision models"
+sidebarTitle: "Decision models"
+description: "Answer choice, score, and yes/no questions about data with a probability for every option, in Workforce conditions and the Decide tool step"
+---
+
+A decision model answers questions about data with a probability for every possible answer. It handles three kinds of question: choice (pick one of several labels), score (place the data on a scale), and yes/no. It answers in a fraction of a second and never writes text, so it suits routing, triage, classification, and qualification rather than generation.
+
+You can use a decision model in two places:
+
+- In a Workforce condition node, to pick which prompt-based path to follow.
+- In the **Decide** tool step, to answer your own questions about any data inside a Tool.
+
+<div className="invent-callout">
+  <strong>Invent can do this for you.</strong> Ask Invent to route a Workforce with a decision model, or to add a Decide step that classifies a Tool's input, and it picks the model and writes the questions.
+</div>
+
+## Available models
+
+| | Gemini Decision 1 | GPT-6 Luna Decisions | Jev 1.13 |
+| --- | --- | --- | --- |
+| Provider | Google | OpenAI | TypeSafe |
+| Runs on Relevance AI credits | Yes, in US, EU, and AU | Yes, in US, EU, and AU | No, your own key only |
+| Your own key | Google AI Studio | OpenAI | TypeSafe, OpenRouter, or DigitalOcean |
+| Where data is processed | Google's global endpoint | Your region (in AU, stored in AU and may be processed elsewhere) | US |
+| Price per 1M input tokens | $0.10 | $0.10 | $0.042 |
+| Price per 1M output tokens | Free | Free | Free |
+| Calibrated probabilities | Yes | No | Yes |
+
+A calibrated model's probabilities match how often it's right: of the answers it gives 0.9, about 90% are correct. OpenAI doesn't claim this for GPT-6 Luna Decisions, so set its thresholds from your own labeled examples rather than reading a probability as a percentage.
+
+<Warning>Gemini Decision 1 is served from Google's beta API. Avoid putting mission-critical workloads on it until Google marks it generally available, in case of breaking changes.</Warning>
+
+### Your key or Relevance AI credits
+
+The model picker shows how each model will run in the current project:
+
+- **Billed in credits**: the project has no key of its own for that provider, so the model runs on Relevance AI's key and is billed in credits at the price above.
+- **Uses your [provider] key**: the project or its organization has saved its own key for that provider on the Integrations page. Runs use that key, are billed by the provider, and cost no credits for tokens.
+- **Needs your [provider] key**: the model has no Relevance AI key, so it can't run until you add one. Jev always needs your own key.
+
+A saved key always takes precedence over credits. To run a model on credits in a project that already has a key for that provider, remove that provider's key from the project, or from the organization if it's an organization-level key. See [Organization- and project-level API keys](/enterprise/org-project-level-api-keys).
+
+### What else is charged
+
+A Workforce condition node that uses a decision model costs only the model's tokens, with no action charge. A Decide step is part of its Tool, so a run costs the Tool's usual one action plus the model's tokens, however many questions the step asks.
+
+## Route a Workforce with a decision model
+
+A condition node judges its prompt-based paths with an LLM by default. Switch it to a decision model when you want faster, cheaper routing that also gives you a probability for each path.
+
+<Steps>
+  <Step title="Open the condition node">
+    In your Workforce, click the condition node to open its panel.
+  </Step>
+  <Step title="Switch the engine">
+    Under **Evaluate prompts with**, select **Decision model**. The panel preselects a model your project already has a key for, if there is one.
+  </Step>
+  <Step title="Pick a model">
+    Choose a model from the **Decision model** dropdown. The option is grayed out if no decision model is available to the project.
+  </Step>
+  <Step title="Describe each path">
+    On each outgoing path, set the condition type to **Prompt-based** and describe when to take it, for example `The customer is asking for a refund`.
+  </Step>
+</Steps>
+
+The decision model reads the previous node's output and scores every prompt-based path in a single call, along with a "none of these" option. The node follows the most likely path, with no minimum threshold. If "none of these" is most likely, no prompt-based path runs. Rule-based paths are evaluated with their filters as usual.
+
+Write each path's prompt as a statement of when to take it, and make the prompts mutually exclusive. Two paths with the same prompt count as one, and the earlier path wins a tie.
+
+See [Add conditions](/build/workforces/build-an-ai-workforce/add-conditions) for condition types, rule-based filters, and how paths are ordered.
+
+## Use the Decide tool step
+
+The Decide step asks a decision model one or more questions about data in your Tool, all in one call, and returns an answer and probabilities for each.
+
+<Steps>
+  <Step title="Add the step">
+    In your Tool, add the **Decide** step.
+  </Step>
+  <Step title="Add the data">
+    In **Data to decide on**, enter text or insert a variable, for example the Tool's input or an earlier step's output. A variable that holds JSON is sent to the model as structured data.
+  </Step>
+  <Step title="Add questions">
+    Click **Add question**, pick a question type, give it a name, and write the question. Repeat for each question you want answered.
+  </Step>
+  <Step title="Pick a model">
+    Choose a model from the **Decision model** dropdown, then click **Run step** to test it.
+  </Step>
+</Steps>
+
+### Question types
+
+**Choice** picks one label from a list, such as which team should handle a ticket. Add up to 255 options with **Add option**, and give each a short label and, optionally, a description of when it applies. The answer's value is the chosen label.
+
+**Score** places the data on a scale of 2 to 10 levels, lowest first, such as how urgent a ticket is. Describe what each level means. The answer's value is the expected level, numbered from 0, so it can fall between two levels, and the answer also gives the single most likely level.
+
+**Yes / no** answers a yes-or-no question, such as whether the customer is asking for a refund. You can describe what makes the answer yes and what makes it no. The answer has the probability that it's true, and a value of `true` or `false`.
+
+Descriptions on options, levels, and yes/no answers are optional, but they make answers noticeably more accurate when labels are short or ambiguous.
+
+### Read the answers
+
+Each question's answer is in the step's output under `answers`, keyed by the question's name. Below each question, the editor shows the path to use in later steps, for example `answers.route_to.value`.
+
+<Accordion title="Example output for a choice, a score, and a yes/no question">
+
+```json
+{
+  "answers": {
+    "route_to": {
+      "type": "choice",
+      "value": "billing",
+      "choice": "billing",
+      "probabilities": { "billing": 0.94, "technical_support": 0.05, "sales": 0.01 }
+    },
+    "urgency": {
+      "type": "score",
+      "value": 1.6,
+      "score": 1.6,
+      "level": 2,
+      "probabilities": { "0": 0.05, "1": 0.3, "2": 0.65 }
+    },
+    "is_refund": {
+      "type": "boolean",
+      "value": true,
+      "probability": 0.98
+    }
+  },
+  "model_used": "google-gemini-decision-1",
+  "user_key_used": false,
+  "credits_cost": 0.01
+}
+```
+
+</Accordion>
+
+A yes/no answer's value is `true` when its probability is 0.5 or more. To use a different threshold, compare the probability instead, for example only refund automatically when `answers.is_refund.probability` is above 0.9 and send the rest to a person.
+
+## Frequently asked questions (FAQs)
+
+<AccordionGroup>
+  <Accordion title="What happens if the decision model fails?">The step or condition node fails with the model's error. Decision models never fall back to an LLM, so the run doesn't silently switch to a different engine.</Accordion>
+  <Accordion title="Why isn't a model in the dropdown?">The list only shows models your project can use. An organization admin may have turned off that provider or model in model controls, or your organization may block models that keep data.</Accordion>
+  <Accordion title="When should I use an LLM instead?">Use an LLM when you need a written explanation, generated text, or reasoning over several steps. A decision model only picks from the answers you define.</Accordion>
+</AccordionGroup>
+
+See [Model controls](/enterprise/model-controls) for turning models on and off for an organization.
