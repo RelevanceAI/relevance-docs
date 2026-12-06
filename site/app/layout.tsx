@@ -8,7 +8,7 @@ import { getProducts } from '@/lib/products';
 import type { Metadata } from 'next';
 import { siteUrl, SITE_NAME } from '@/lib/shared';
 import { Analytics } from '@/components/site/analytics';
-import { ChatWidget } from '@/components/site/chat-widget';
+// import { ChatWidget } from '@/components/site/chat-widget'; // Temporarily removed — agent unavailable
 import Script from 'next/script';
 import './global.css';
 // Font Awesome Free, subset to the ~280 icons this site actually renders and
@@ -166,7 +166,7 @@ export default function Layout({ children }: LayoutProps<'/'>) {
           </DocsLayout>
         </Provider>
         <Analytics />
-        <ChatWidget />
+        {/* <ChatWidget /> */}{/* Temporarily removed — Dan agent unavailable; restore by uncommenting import and this line */}
         {/* Blobby, the live badge inside .invent-callout bubbles. Mintlify
             auto-loaded any .js at the repo root; nothing does that here, so
             the same file is served from public/ and loaded explicitly. It
