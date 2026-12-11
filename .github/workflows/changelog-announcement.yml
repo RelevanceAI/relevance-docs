@@ -1,0 +1,64 @@
+name: Publish in-app announcement
+
+# When a changelog PR merges, publish its "## In-app announcement" JSON to the
+# Builder's announcement modal (PostHog flag product-announcements-fe).
+# See "Changelog agent: publishing in-app announcements" (Dan Palmer, 9 Dec 2026).
+#
+# The script waits for the entry to go live on the docs site, then reads the
+# flag with the POSTHOG_KEY_FOR_INAPP_CHANGELOG repo secret, changes only its
+# payload and reads it back. The key needs feature flag write access.
+#
+# Merges run as a dry run until the repo variable ANNOUNCEMENTS_LIVE is "true".
+# A dry run comments the request a real publish would send, and writes nothing.
+# Run it by hand from the Actions tab for a past PR (for example to re-check one).
+
+on:
+  pull_request:
+    types: [closed]
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: 'Merged changelog PR number'
+        required: true
+        type: string
+      dry_run:
+        description: 'Dry run: write nothing to the flag'
+        required: true
+        type: boolean
+        default: true
+
+jobs:
+  publish:
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.merged == true
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - name: Checkout repository
+        # https://github.com/actions/checkout/releases
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          sparse-checkout: .github/scripts
+
+      - name: Wait for the entry to go live, then publish
+        id: publish
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          POSTHOG_KEY: ${{ secrets.POSTHOG_KEY_FOR_INAPP_CHANGELOG }}
+          PR_NUMBER: ${{ github.event_name == 'workflow_dispatch' && inputs.pr_number || github.event.pull_request.number }}
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && format('{0}', inputs.dry_run) || vars.ANNOUNCEMENTS_LIVE != 'true' }}
+          RESULT_FILE: ${{ runner.temp }}/announcement-result.md
+        run: python3 .github/scripts/changelog_announcement.py
+
+      - name: Comment the result on the PR
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ github.event_name == 'workflow_dispatch' && inputs.pr_number || github.event.pull_request.number }}
+          RESULT_FILE: ${{ runner.temp }}/announcement-result.md
+        run: |
+          if [ -s "$RESULT_FILE" ]; then
+            gh api "repos/${GITHUB_REPOSITORY}/issues/${PR_NUMBER}/comments" -F body=@"$RESULT_FILE" > /dev/null
+          fi
