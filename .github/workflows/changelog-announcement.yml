@@ -4,10 +4,9 @@ name: Publish in-app announcement
 # Builder's announcement modal (PostHog flag product-announcements-fe).
 # See "Changelog agent: publishing in-app announcements" (Dan Palmer, 9 Dec 2026).
 #
-# The PostHog key never touches this repo: it lives in Relevance as
-# chains_changelog_drafter_posthog, and the Relevance tool
-# "Changelog: Publish in-app announcement" does the PostHog read and write.
-# This workflow only waits for the entry to go live and starts that tool.
+# The script waits for the entry to go live on the docs site, then reads the
+# flag with the POSTHOG_KEY_FOR_INAPP_CHANGELOG repo secret, changes only its
+# payload and reads it back. The key needs feature flag write access.
 #
 # Merges run as a dry run until the repo variable ANNOUNCEMENTS_LIVE is "true".
 # A dry run comments the request a real publish would send, and writes nothing.
@@ -47,7 +46,7 @@ jobs:
         id: publish
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          RELEVANCE_API_KEY: ${{ secrets.RELEVANCE_AI_CHANGELOG_INAPP }}
+          POSTHOG_KEY: ${{ secrets.POSTHOG_KEY_FOR_INAPP_CHANGELOG }}
           PR_NUMBER: ${{ github.event_name == 'workflow_dispatch' && inputs.pr_number || github.event.pull_request.number }}
           DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && format('{0}', inputs.dry_run) || vars.ANNOUNCEMENTS_LIVE != 'true' }}
           RESULT_FILE: ${{ runner.temp }}/announcement-result.md

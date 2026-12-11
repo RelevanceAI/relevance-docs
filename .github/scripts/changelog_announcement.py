@@ -10,8 +10,9 @@ Runs from .github/workflows/changelog-announcement.yml. It follows the steps in
    the changelog page until it shows every "## " heading the PR added, and the
    announcement's picture (if any) returns 200 with an image/ content type.
 3. Add date (the UTC day of merged_at) and changelog_pr (the PR's URL).
-4. Run the Relevance tool "Changelog: Publish in-app announcement", which holds
-   the PostHog key, reads the flag, changes only its payload and reads it back.
+4. Check the fields, read the PostHog flag, change only its payload (every
+   other filter is sent back as read) and read it back to confirm. Skips the
+   write if this PR is already the published announcement.
 
 The result goes to $RESULT_FILE as Markdown for the workflow to comment on the
 PR. Exit status: 0 published, dry run, already published or not a changelog
@@ -37,10 +38,15 @@ GITHUB_TOKEN = os.environ["GITHUB_TOKEN"]
 DRY_RUN = os.environ.get("DRY_RUN", "true").lower() != "false"
 RESULT_FILE = os.environ.get("RESULT_FILE", "announcement-result.md")
 
-RELEVANCE_REGION = os.environ.get("RELEVANCE_REGION", "f1db6c")
-RELEVANCE_PROJECT = os.environ.get("RELEVANCE_PROJECT", "43f86bee51aa-41f2-b7c8-71f3bcde563e")
-RELEVANCE_TOOL_ID = os.environ.get("RELEVANCE_TOOL_ID", "a3dd3428-5d02-4311-b425-4126cd0d0e33")
-RELEVANCE_API_KEY = os.environ.get("RELEVANCE_API_KEY", "")
+POSTHOG_KEY = os.environ.get("POSTHOG_KEY", "")
+POSTHOG_HOST = "https://us.posthog.com"
+POSTHOG_PROJECT = 15870
+FLAG_ID = 1187601
+FLAG_KEY = "product-announcements-fe"
+FLAG_API = f"{POSTHOG_HOST}/api/projects/{POSTHOG_PROJECT}/feature_flags/{FLAG_ID}/"
+FLAG_URL = f"{POSTHOG_HOST}/project/{POSTHOG_PROJECT}/feature_flags/{FLAG_ID}"
+PAYLOAD_SLOT = "true"
+MAX_TITLE, MAX_BODY, MAX_AGE_DAYS = 60, 400, 30
 
 CHANGELOG_DIR = "site/content/docs/changelog/"
 CHANGELOG_URL = os.environ.get("CHANGELOG_URL", "https://relevanceai.com/docs/changelog")
@@ -157,38 +163,113 @@ def wait_until_live(headings, image_src):
         time.sleep(POLL_SECONDS)
 
 
-def run_relevance_tool(announcement):
-    if not RELEVANCE_API_KEY:
-        raise Stop("the RELEVANCE_AI_CHANGELOG_INAPP repo secret isn't set")
-    base = f"https://api-{RELEVANCE_REGION}.stack.tryrelevance.com/latest"
-    headers = {"Authorization": f"{RELEVANCE_PROJECT}:{RELEVANCE_API_KEY}", "Content-Type": "application/json"}
+def validate(a):
+    """Dan's rules for the announcement. Stops before anything is read from PostHog."""
+    date = a.get("date")
+    try:
+        datetime.date.fromisoformat(date)
+        ok_date = isinstance(date, str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", date)
+    except (TypeError, ValueError):
+        ok_date = False
+    if not ok_date:
+        raise Stop(f"date must be a real date, YYYY-MM-DD, not {date!r}")
+    title = a.get("title")
+    if not isinstance(title, str) or not title.strip():
+        raise Stop("title is missing or blank")
+    if len(title) > MAX_TITLE:
+        raise Stop(f"title is {len(title)} characters; keep it to {MAX_TITLE}")
+    body = a.get("body")
+    if isinstance(body, list) and all(isinstance(line, str) for line in body):
+        body = "\n".join(body)
+    if not isinstance(body, str) or not body.strip():
+        raise Stop("body must be Markdown, as a string or a list of lines, and not blank")
+    if len(body) > MAX_BODY:
+        raise Stop(f"body is {len(body)} characters; keep it to {MAX_BODY}")
+    image = a.get("image")
+    if image is not None:
+        src = image.get("src") if isinstance(image, dict) else None
+        alt = image.get("alt") if isinstance(image, dict) else None
+        if not isinstance(src, str) or not re.fullmatch(r"https://[^\s/]+/\S*", src):
+            raise Stop("image.src must be an https:// URL")
+        if not isinstance(alt, str) or not alt.strip():
+            raise Stop("image.alt must say what the picture shows")
+
+
+def decode(payload):
+    """A flag payload is a JSON string; anything that isn't an object counts as empty."""
+    if isinstance(payload, str):
+        try:
+            payload = json.loads(payload) if payload.strip() else None
+        except json.JSONDecodeError:
+            return None
+    return payload if isinstance(payload, dict) else None
+
+
+def canon(x):
+    return json.dumps(x, sort_keys=True, ensure_ascii=False)
+
+
+def posthog(method="GET", body=None):
     try:
         _, _, raw = http(
-            f"{base}/studios/{RELEVANCE_TOOL_ID}/trigger_async",
-            method="POST",
-            headers=headers,
-            body={"params": {"announcement": announcement, "dry_run": DRY_RUN}, "project": RELEVANCE_PROJECT},
+            FLAG_API,
+            method=method,
+            headers={"Authorization": f"Bearer {POSTHOG_KEY}", "Content-Type": "application/json"},
+            body=body,
         )
     except urllib.error.HTTPError as error:
-        raise Stop(f"Relevance refused the run ({error.code}): {error.read().decode(errors='replace')[:300]}")
-    job_id = json.loads(raw)["job_id"]
-    # One run, polled to the end. A failed run is never retried.
-    for _ in range(100):
-        time.sleep(3)
-        _, _, raw = http(f"{base}/studios/{RELEVANCE_TOOL_ID}/async_poll/{job_id}?ending_update_only=true", headers=headers)
-        poll = json.loads(raw)
-        if poll.get("type") in ("complete", "failed"):
-            break
-    else:
-        raise Stop(f"the Relevance run {job_id} didn't finish within 5 minutes; check the flag before running it again")
-    updates = poll.get("updates") or []
-    final = (updates[-1] if updates else {}).get("output") or {}
-    errors = final.get("errors") or []
-    output = final.get("output") or {}
-    if poll.get("type") == "failed" or errors or not output.get("status"):
-        detail = "; ".join(str(e.get("body") or e.get("message") or e) if isinstance(e, dict) else str(e) for e in errors)
-        raise Stop(f"the Relevance run {job_id} failed: {detail or 'no result'}")
-    return output
+        raise Stop(f"PostHog refused the {method} ({error.code}): {error.read().decode(errors='replace')[:300]}")
+    return json.loads(raw)
+
+
+def publish(announcement):
+    """Write the announcement into the flag's payload, changing nothing else. Returns a result for report()."""
+    if not POSTHOG_KEY:
+        raise Stop("the POSTHOG_KEY_FOR_INAPP_CHANGELOG repo secret isn't set")
+    validate(announcement)
+
+    flag = posthog()
+    if flag.get("key") != FLAG_KEY or flag.get("deleted"):
+        raise Stop(f"flag {FLAG_ID} is not the live {FLAG_KEY} flag")
+    filters = flag.get("filters") or {}
+    if filters.get("multivariate"):
+        variants = ", ".join(v.get("key", "?") for v in filters["multivariate"].get("variants") or [])
+        raise Stop(f"the flag is multivariate ({variants}). A person has to agree which variant this writes.")
+
+    payloads = dict(filters.get("payloads") or {})
+    current = decode(payloads.get(PAYLOAD_SLOT))
+    base = {"title": announcement["title"], "flag_url": FLAG_URL}
+    if current and current.get("changelog_pr") == announcement["changelog_pr"]:
+        return {**base, "status": "already_published", "date": current.get("date")}
+
+    # The modal shows each announcement once, keyed by date, so a new one has to be dated after the last.
+    date, notes = announcement["date"], []
+    if current and isinstance(current.get("date"), str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", current["date"]) and date <= current["date"]:
+        date = (datetime.date.fromisoformat(current["date"]) + datetime.timedelta(days=1)).isoformat()
+        notes.append(f"The current announcement is dated {current['date']}, so this one is dated {date} and goes live that day.")
+    oldest = (datetime.datetime.now(datetime.timezone.utc).date() - datetime.timedelta(days=MAX_AGE_DAYS)).isoformat()
+    if date < oldest:
+        raise Stop(f"date {date} is over {MAX_AGE_DAYS} days old, so nobody would be shown it")
+
+    announcement = {**announcement, "date": date}
+    payloads[PAYLOAD_SLOT] = json.dumps(announcement, ensure_ascii=False)
+    patch = {"filters": {**filters, "payloads": payloads}}
+    base.update(date=date, message=" ".join(notes))
+    if DRY_RUN:
+        return {**base, "status": "dry_run", "request": patch}
+
+    # One write, never retried: a person checks the flag if anything after it looks wrong.
+    posthog("PATCH", patch)
+    after = posthog()
+    after_filters = after.get("filters") or {}
+    if canon(decode((after_filters.get("payloads") or {}).get(PAYLOAD_SLOT))) != canon(announcement):
+        raise Stop(f"the payload read back from PostHog doesn't match what was sent; check {FLAG_URL}")
+    strip = lambda f: {k: v for k, v in f.items() if k != "payloads"}
+    if canon(strip(after_filters)) != canon(strip(filters)):
+        raise Stop(f"the payload was written, but another filter on the flag looks different after the write; check {FLAG_URL}")
+    if after.get("active") is False:
+        raise Stop(f"the flag reads as off after the write; check {FLAG_URL}")
+    return {**base, "status": "published"}
 
 
 def main():
@@ -218,14 +299,14 @@ def main():
     image = announcement.get("image") if isinstance(announcement.get("image"), dict) else None
     wait_until_live(headings, image.get("src") if image else None)
 
-    return 0, run_relevance_tool(announcement)
+    return 0, publish(announcement)
 
 
 def report(result=None, error=None):
     mode = "Dry run" if DRY_RUN else "Publish"
     lines = ["### In-app announcement", ""]
     if error:
-        lines += [f"**Not published.** {error}", "", "Nothing was written to the flag. A person needs to look at this before it runs again."]
+        lines += [f"**Not published.** {error}", "", "A person needs to look at this before it runs again."]
     elif result is None:
         return  # not a changelog PR: no comment
     else:
