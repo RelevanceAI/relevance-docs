@@ -132,6 +132,10 @@ Each entry authenticates independently against its own project.
     - Verify you have completed authentication
     - Check that your Relevance AI project has tools and agents configured
     - Try removing and re-adding the MCP server
+
+    `codex exec` can start before the Relevance AI tools load. To wait for them, add `required = true` to the existing `[mcp_servers.relevance-ai]` section in `~/.codex/config.toml`. Use the server name you registered.
+
+    This affects every session that uses this configuration. If the server can’t start, the session fails. It doesn’t grant tool permissions. If a tool needs your approval, use interactive Codex instead.
   </Accordion>
 
   <Accordion title="Codex not using agent skills">
