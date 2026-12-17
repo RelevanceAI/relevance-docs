@@ -1,0 +1,75 @@
+---
+title: "Weekly loops"
+sidebarTitle: "Weekly loops"
+description: "Have Invent review your project every Monday and send you the few things that most need a look."
+---
+
+A weekly loop has Invent check on your project once a week. Every Monday morning, Invent reads the Agents and Workforces in the project from the past 7 days and sends you a short report with the top things to look at.
+
+The review is read-only. It doesn't change anything in your project before checking with you first.
+
+## Who can create it
+
+Weekly loops are available on Enterprise plans. To create one, you need:
+
+- Invent turned on for the project. See [Enable or disable Invent for a project](/build/invent/invent#enable-or-disable-invent-for-a-project).
+- A project role that lets you create loops.
+
+<Note>
+Each weekly run is an Invent conversation, so it uses credits from your organization like any other Invent task.
+</Note>
+
+## What the review checks
+
+Invent works through these checks in order and stops at the first one that finds something. Your work means any Agent or Workforce with a saved version you created, including changes Invent or another assistant made for you.
+
+<Steps>
+  <Step title="Problems with your work">
+    Invent looks at your Agents and Workforces that ran in the last week for anything broken or blocked: Triggers that are disconnected or failing, more errors than in earlier weeks, tasks stuck waiting for approval, escalations nobody has answered, and anything else unexpected. It doesn't report optimizations here, only problems.
+  </Step>
+  <Step title="Your unfinished builds">
+    If none of your work is broken, Invent looks for Agents and Workforces you changed in the last week that have unpublished changes or haven't run since you changed them, and suggests what's left to finish each one.
+  </Step>
+  <Step title="Problems elsewhere in the project">
+    If your own work needs nothing, Invent checks everything else in the project that ran in the last week the same way as the first step, and names who last worked on each item it reports.
+  </Step>
+  <Step title="New ideas">
+    If nothing needs a look at all, Invent suggests up to three new Agents or Workforces that build on what's already in the project, such as an outbound Workforce to sit beside an inbound lead one.
+  </Step>
+</Steps>
+
+## What you receive
+
+Each report has at most three items, most important first. Each item is a short name and one or two sentences, with a link to the Agent or Workforce it's about.
+
+A report about something broken, from the first or third check, comes to you as an escalation that needs your attention. A report about unfinished builds or new ideas needs nothing from you, so it comes as a notification instead.
+
+## Create the loop
+
+You can create a weekly loop in any of these ways:
+
+- On the **Loops** page in Invent, click **Create loop**.
+- On the **Monitor** tab of a factory, click **Create loop**.
+- Ask Invent to set up a weekly loop for you.
+
+When you click **Create loop**, Invent runs the first review straight away in a new conversation, so you can see what a report looks like, and then runs it every Monday between 8 and 9 AM in your time zone.
+
+## Change or turn off the loop
+
+The loop is listed on the **Loops** page in Invent, named **Weekly review**. Select it to open its settings, where you can:
+
+- **Pause** it, and **Turn on** it again later.
+- Change its **Name** and **Schedule**.
+- Add notes in **What should happen**, such as "Leave out the test Workforces". Invent weighs your notes as what you want the review to cover or skip. The checks themselves stay the same, and improvements to them reach your loop on its next run.
+- Delete it.
+
+## Frequently asked questions (FAQs)
+
+<AccordionGroup>
+  <Accordion title="Why did I get a report when nothing was wrong?">
+    The loop sends a report every week so that a quiet week doesn't look the same as a loop that stopped running. When nothing needs fixing, the report covers your unfinished builds or suggests new ideas instead.
+  </Accordion>
+  <Accordion title="How is this different from a scheduled check-in?">
+    A [scheduled check-in](/build/invent/invent#invent-features) is a follow-up you ask Invent for about specific work, and it stays quiet when everything looks healthy. A weekly loop covers the whole project, runs every week until you pause or delete it, and always reports.
+  </Accordion>
+</AccordionGroup>
